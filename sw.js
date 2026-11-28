@@ -1,10 +1,12 @@
 /* Service worker : l'app et les cartes fonctionnent sans réseau sur le parcours. */
-const VERSION = 'golf-v1.0.0';
+const VERSION = 'golf-v1.1.0';
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'lib/leaflet.js', 'lib/leaflet.css',
   'js/store.js', 'js/geo.js', 'js/osm.js', 'js/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' : on prend les fichiers frais sur le serveur, pas ceux du cache HTTP.
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== 'tiles').map(k => caches.delete(k))))
