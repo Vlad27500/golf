@@ -31,15 +31,34 @@ const OSM = (() => {
     }).filter(e => e.type !== 'node').sort((a, b) => a.dist - b.dist);
   }
 
-  async function search(text) {
-    const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15&q=' + encodeURIComponent('golf ' + text);
+  async function nominatim(params) {
+    const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&' + new URLSearchParams(params);
     const r = await fetch(url, { headers: { 'Accept-Language': 'fr' } });
     if (!r.ok) throw new Error('Recherche indisponible (HTTP ' + r.status + ')');
-    const res = await r.json();
-    const golf = res.filter(x => x.type === 'golf_course' && x.osm_type !== 'node');
-    return (golf.length ? golf : res.filter(x => x.osm_type !== 'node')).map(x => ({
-      type: x.osm_type, id: x.osm_id, name: x.name || x.display_name.split(',')[0],
-      detail: x.display_name.split(',').slice(1, 4).join(','), lat: +x.lat, lon: +x.lon }));
+    return r.json();
+  }
+
+  // Recherche :
+  // - le texte contient « golf » → recherche Nominatim avec le texte exact ;
+  // - sinon c'est une ville → position de la ville, puis tous les golfs à moins
+  //   de 30 km, triés du plus proche au plus loin (15 au maximum).
+  async function search(text) {
+    if (/golf/i.test(text)) {
+      const res = await nominatim({ q: text, limit: 15 });
+      const golf = res.filter(x => x.type === 'golf_course' && x.osm_type !== 'node');
+      const items = (golf.length ? golf : res.filter(x => x.osm_type !== 'node')).map(x => ({
+        type: x.osm_type, id: x.osm_id, name: x.name || x.display_name.split(',')[0],
+        detail: x.display_name.split(',').slice(1, 4).join(','), lat: +x.lat, lon: +x.lon }));
+      return { title: 'Résultats pour « ' + text + ' »', items };
+    }
+    let places = await nominatim({ q: text, featureType: 'settlement', limit: 1 });
+    if (!places.length) places = await nominatim({ q: text, limit: 1 });
+    if (!places.length) throw new Error('Ville « ' + text + ' » introuvable.');
+    const p = places[0];
+    const city = p.name || p.display_name.split(',')[0];
+    const items = (await nearby(+p.lat, +p.lon, 30000)).slice(0, 15);
+    items.forEach(x => (x.detail = 'de ' + city));
+    return { title: 'Golfs à moins de 30 km de ' + city, items };
   }
 
   function geomOf(el) {
