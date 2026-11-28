@@ -1,4 +1,4 @@
-/* Golf Tracker – application principale */
+/* 4 majeurs – application principale */
 'use strict';
 
 /* ---------- Utilitaires ---------- */
@@ -254,7 +254,7 @@ async function viewHome() {
   const unsaved = rounds.filter(r => !lastB || (r.updatedAt || 0) > lastB).length;
   app().innerHTML = `
   <div class="page home">
-    <h1>⛳ Golf Tracker</h1>
+    <h1>⛳ 4 majeurs</h1>
     ${open ? `<button class="big primary" data-act="resume">▶ Reprendre la partie<br><small>${esc(open.courseName)} · trou ${open.holes[open.seq[open.pos]].n}</small></button>` : ''}
     <button class="big ${open ? '' : 'primary'}" data-act="new">⛳ Nouvelle partie</button>
     <div class="grid2">
@@ -801,7 +801,7 @@ function viewSettings() {
     <button class="btn wide" data-act="restore">📂 Restaurer une sauvegarde</button>
     <button class="btn wide" data-act="csv">📄 Exporter les coups en CSV</button>
     <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden>
-    <p class="muted small">Golf Tracker v${APP_VERSION} · cartes © Esri, données parcours © contributeurs OpenStreetMap.</p>
+    <p class="muted small">4 majeurs v${APP_VERSION} · cartes © Esri, données parcours © contributeurs OpenStreetMap.</p>
   </div>`;
   const rerender = () => viewSettings();
   $('#bag').onchange = async e => {
@@ -845,13 +845,13 @@ async function shareOrDownload(text, base, exts) {
 async function backup() {
   const data = { app: 'golftrack', v: 1, date: new Date().toISOString(), settings: S.settings, clubs: S.clubs,
     courses: await DB.all('courses'), rounds: await DB.all('rounds') };
-  const ok = await shareOrDownload(JSON.stringify(data), 'golf-sauvegarde-' + today(), [['json', 'application/json'], ['txt', 'text/plain']]);
+  const ok = await shareOrDownload(JSON.stringify(data), '4-majeurs-sauvegarde-' + today(), [['json', 'application/json'], ['txt', 'text/plain']]);
   if (ok) { S.settings.lastBackup = Date.now(); await saveSettings(); toast('Sauvegarde envoyée ✔'); }
 }
 async function restore(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch (e) { toast('Fichier illisible'); return; }
-  if (data.app !== 'golftrack') { toast('Ce fichier n’est pas une sauvegarde Golf Tracker'); return; }
+  if (data.app !== 'golftrack') { toast('Ce fichier n’est pas une sauvegarde 4 majeurs'); return; }
   if (!(await ask(`Restaurer la sauvegarde du ${new Date(data.date).toLocaleString('fr-FR')} ? Les données actuelles du téléphone seront remplacées.`, 'Restaurer', true))) return;
   await DB.clear('courses'); await DB.clear('rounds');
   for (const c of data.courses || []) await DB.put('courses', c);
@@ -877,11 +877,11 @@ async function exportCsv() {
     if (H.putts != null) lines.push([r.date.slice(0, 10), r.courseName, H.n, H.par, 'putts', 'Putter', 'green', H.putts + ' putt(s)',
       H.firstPutt ?? '', '', 0, 'putt', 0, '', ''].map(q).join(';'));
   });
-  await shareOrDownload('﻿' + lines.join('\n'), 'golf-coups-' + today(), [['csv', 'text/csv']]);
+  await shareOrDownload('﻿' + lines.join('\n'), '4-majeurs-coups-' + today(), [['csv', 'text/csv']]);
 }
 
 /* ---------- Routeur ---------- */
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 async function loadCourses() { S.courses = {}; for (const c of await DB.all('courses')) S.courses[c.id] = c; }
 function cleanup() {
   closeSheet();
