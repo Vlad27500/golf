@@ -1,5 +1,5 @@
 /* Service worker : l'app et les cartes fonctionnent sans réseau sur le parcours. */
-const VERSION = 'golf-v1.3.0';
+const VERSION = 'golf-v1.4.0';
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'lib/leaflet.js', 'lib/leaflet.css',
   'js/store.js', 'js/geo.js', 'js/osm.js', 'js/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -17,11 +17,15 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   // Tuiles satellite : cache d'abord, réseau sinon (et on garde la tuile).
-  if (url.hostname.endsWith('arcgisonline.com')) {
+  if (url.hostname.endsWith('arcgisonline.com') || url.hostname === 'data.geopf.fr') {
     e.respondWith(caches.open('tiles').then(async c => {
       const hit = await c.match(req.url);
       if (hit) return hit;
-      try { const r = await fetch(req); c.put(req.url, r.clone()); return r; } catch (err) { return new Response('', { status: 504 }); }
+      try {
+        const r = await fetch(req);
+        if (r.ok || r.type === 'opaque') c.put(req.url, r.clone());
+        return r;
+      } catch (err) { return new Response('', { status: 504 }); }
     }));
     return;
   }
