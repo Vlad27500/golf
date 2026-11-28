@@ -27,8 +27,8 @@ const OSM = (() => {
     return els.map(e => {
       const c = e.center || { lat: e.lat, lon: e.lon };
       return { type: e.type, id: e.id, name: (e.tags && e.tags.name) || 'Golf sans nom', lat: c.lat, lon: c.lon,
-        dist: Geo.dist([lat, lon], [c.lat, c.lon]) };
-    }).filter(e => e.type !== 'node').sort((a, b) => a.dist - b.dist);
+        dist: Geo.dist([lat, lon], [c.lat, c.lon]), pointOnly: e.type === 'node' };
+    }).sort((a, b) => a.dist - b.dist);
   }
 
   async function nominatim(params) {
@@ -45,10 +45,11 @@ const OSM = (() => {
   async function search(text) {
     if (/golf/i.test(text)) {
       const res = await nominatim({ q: text, limit: 15 });
-      const golf = res.filter(x => x.type === 'golf_course' && x.osm_type !== 'node');
-      const items = (golf.length ? golf : res.filter(x => x.osm_type !== 'node')).map(x => ({
+      // Les golfs enregistrés comme simple point sont gardés (marqués pointOnly).
+      const golf = res.filter(x => x.type === 'golf_course');
+      const items = (golf.length ? golf : res).map(x => ({
         type: x.osm_type, id: x.osm_id, name: x.name || x.display_name.split(',')[0],
-        detail: x.display_name.split(',').slice(1, 4).join(','), lat: +x.lat, lon: +x.lon }));
+        detail: x.display_name.split(',').slice(1, 4).join(','), lat: +x.lat, lon: +x.lon, pointOnly: x.osm_type === 'node' }));
       return { title: 'Résultats pour « ' + text + ' »', items };
     }
     let places = await nominatim({ q: text, featureType: 'settlement', limit: 1 });
@@ -81,11 +82,16 @@ const OSM = (() => {
     const base = await overpass(`[out:json][timeout:60];${type}(${id});out geom;`);
     const c = base[0];
     if (!c) throw new Error('Parcours introuvable dans OpenStreetMap.');
-    const outline = geomOf(c);
+    const pointOnly = c.type === 'node';
+    const outline = pointOnly ? [] : geomOf(c);
     let b = c.bounds;
+    if (pointOnly) {
+      // Golf enregistré comme un simple point : on fouille ~900 m autour.
+      b = { minlat: c.lat - 0.008, maxlat: c.lat + 0.008, minlon: c.lon - 0.012, maxlon: c.lon + 0.012 };
+    }
     if (!b && outline.length) { const x = Geo.bbox(outline); b = { minlat: x[0], minlon: x[1], maxlat: x[2], maxlon: x[3] }; }
     if (!b) throw new Error('Contour du parcours introuvable.');
-    const pad = 0.0015; // ~150 m
+    const pad = pointOnly ? 0 : 0.0015; // ~150 m
     const bb = [b.minlat - pad, b.minlon - pad, b.maxlat + pad, b.maxlon + pad].map(v => v.toFixed(6)).join(',');
     const els = await overpass(`[out:json][timeout:90];(nwr[golf](${bb});way[natural=water](${bb});relation[natural=water](${bb}););out geom;`, 90000);
 
@@ -135,7 +141,7 @@ const OSM = (() => {
       id: type + '-' + id, name: (c.tags && c.tags.name) || name || 'Golf', osm: { type, id },
       center, bbox: [b.minlat, b.minlon, b.maxlat, b.maxlon], outline,
       holes: full, features: feats, createdAt: Date.now(),
-      found: uniq.length,
+      found: uniq.length, pointOnly,
     };
   }
 
