@@ -1,5 +1,5 @@
 /* Service worker : l'app et les cartes fonctionnent sans réseau sur le parcours. */
-const VERSION = 'golf-v1.2.0';
+const VERSION = 'golf-v1.3.0';
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'lib/leaflet.js', 'lib/leaflet.css',
   'js/store.js', 'js/geo.js', 'js/osm.js', 'js/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
