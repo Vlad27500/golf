@@ -128,3 +128,4 @@ table.card tr.sum td { font-weight: 800; background: var(--panel); }
 #toast.on { opacity: 1; transform: translateX(-50%); }
 .leaflet-container { font: inherit; }
 .leaflet-tooltip { font-size: 14px; font-weight: 600; }
+.warntxt { display: block; color: var(--warn); margin-top: 2px; }
