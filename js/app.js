@@ -18,7 +18,7 @@ const COLORS = ['#e53935', '#fb8c00', '#fdd835', '#7cb342', '#43a047', '#00acc1'
 const DEFAULT_CLUBS = [['Driver', 180], ['Bois 3', 160], ['Hybride 3', 150], ['Fer 5', 140], ['Fer 6', 130], ['Fer 7', 120],
   ['Fer 8', 110], ['Fer 9', 100], ['PW', 90], ['48°', 80], ['52°', 70], ['58°', 55]]
   .map(([name, target], i) => ({ id: 'c' + i, name, target, color: COLORS[i % COLORS.length] }));
-const DEFAULT_SETTINGS = { unit: 'm', index: 35, sim: false, wake: true, theme: 'dark', lastBackup: null };
+const DEFAULT_SETTINGS = { unit: 'm', index: 35, sim: false, wake: true, theme: 'dark', imagery: 'auto', lastBackup: null };
 
 const S = { settings: null, clubs: null, courses: {}, map: null, cleanup: [], sheet: null };
 
@@ -86,17 +86,31 @@ const GPS = {
 };
 
 /* ---------- Carte ---------- */
-const TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+// Sources d'images satellite. IGN : photos aériennes récentes, France uniquement.
+const IMAGERY = {
+  ign: { label: 'IGN', attribution: '© IGN · © OpenStreetMap',
+    url: 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg' },
+  esri: { label: 'Esri', attribution: '© Esri · © OpenStreetMap',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' },
+};
+// France métropolitaine et Corse (rectangle approximatif).
+const inFrance = ll => !!ll && ll[0] > 41.3 && ll[0] < 51.2 && ll[1] > -5.3 && ll[1] < 9.7;
+function imagery(center) {
+  const pref = S.settings.imagery || 'auto';
+  if (pref === 'esri' || pref === 'ign') return IMAGERY[pref];
+  return inFrance(center) ? IMAGERY.ign : IMAGERY.esri;
+}
 const FEAT_STYLE = {
   green: { color: '#7CFC8A', weight: 1, fillOpacity: 0.15 }, fairway: { color: '#b5e655', weight: 1, fillOpacity: 0.06 },
   tee: { color: '#ffffff', weight: 1, fillOpacity: 0.1 }, bunker: { color: '#ffe8a3', weight: 1, fillOpacity: 0.25 },
   water: { color: '#4fc3f7', weight: 1, fillOpacity: 0.25 }, rough: { color: '#558b2f', weight: 0, fillOpacity: 0 },
   range: { color: '#999', weight: 1, fillOpacity: 0 },
 };
-function makeMap(el) {
+function makeMap(el, center) {
   const m = L.map(el, { zoomControl: false, maxZoom: 20, tap: true });
   m.attributionControl.setPrefix(false);
-  L.tileLayer(TILE_URL, { maxNativeZoom: 18, maxZoom: 20, attribution: '© Esri · © OpenStreetMap' }).addTo(m);
+  const src = imagery(center);
+  L.tileLayer(src.url, { maxNativeZoom: 18, maxZoom: 20, attribution: src.attribution }).addTo(m);
   S.map = m;
   return m;
 }
@@ -107,12 +121,12 @@ function drawFeatures(map, course) {
 }
 const pin = (txt, cls) => L.divIcon({ className: '', html: `<div class="pin ${cls}">${txt}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
 
-function tilesForBbox(bb) {
+function tilesForBbox(bb, tileUrl) {
   const [s, w, n, e] = bb, out = [];
   const lx = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);
   const ly = (lat, z) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z); };
   for (let z = 15; z <= 18; z++) for (let x = lx(w, z); x <= lx(e, z); x++) for (let y = ly(n, z); y <= ly(s, z); y++)
-    out.push(TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+    out.push(tileUrl.replace('{z}', z).replace('{x}', x).replace('{y}', y));
   return out;
 }
 async function prefetchTiles(course, onProgress) {
@@ -122,7 +136,7 @@ async function prefetchTiles(course, onProgress) {
   if (!bb && pts.length) bb = Geo.bbox(pts);
   if (!bb) return 0;
   const p = 0.001; bb = [bb[0] - p, bb[1] - p, bb[2] + p, bb[3] + p];
-  const urls = tilesForBbox(bb).slice(0, 1500);
+  const urls = tilesForBbox(bb, imagery(course.center).url).slice(0, 1500);
   const cache = await caches.open('tiles');
   let done = 0; const queue = [...urls];
   const worker = async () => {
@@ -406,7 +420,7 @@ async function viewCourse(id) {
       <button class="btn primary" data-act="play">▶ Jouer</button>
     </div>
   </div>`;
-  const map = makeMap($('#map'));
+  const map = makeMap($('#map'), c.center);
   drawFeatures(map, c);
   const dyn = L.layerGroup().addTo(map);
   const pts = c.holes.flatMap(h => [h.tee, h.green && h.green.c]).filter(Boolean);
@@ -487,7 +501,7 @@ async function viewPlay(id) {
     </div>
   </div>`;
 
-  const map = makeMap($('#map'));
+  const map = makeMap($('#map'), course && course.center);
   if (course) drawFeatures(map, course);
   const dyn = L.layerGroup().addTo(map);
   const me = L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 2, fillColor: '#2196f3', fillOpacity: 1, interactive: false });
@@ -793,6 +807,9 @@ function viewSettings() {
     <h3>Affichage</h3>
     <div class="line">Unités <span class="grow"></span><span class="seg mini">${[['m', 'Mètres'], ['yd', 'Yards']].map(([v, l]) => `<button class="${st.unit === v ? 'on' : ''}" data-act="unit" data-arg="${v}">${l}</button>`).join('')}</span></div>
     <div class="line">Thème <span class="grow"></span><span class="seg mini">${[['dark', 'Sombre'], ['light', 'Plein soleil']].map(([v, l]) => `<button class="${st.theme === v ? 'on' : ''}" data-act="theme" data-arg="${v}">${l}</button>`).join('')}</span></div>
+    <label>Images satellite</label>
+    <div class="seg">${[['auto', 'Auto'], ['ign', 'IGN'], ['esri', 'Esri']].map(([v, l]) => `<button class="${(st.imagery || 'auto') === v ? 'on' : ''}" data-act="imagery" data-arg="${v}">${l}</button>`).join('')}</div>
+    <p class="muted small">Auto : photos IGN (récentes, France uniquement) pour les golfs en France, Esri ailleurs. Après un changement, refais « 📥 Hors-ligne » sur tes parcours.</p>
     <div class="line">Garder l’écran allumé en partie <span class="grow"></span><button class="btn small ${st.wake ? 'primary' : ''}" data-act="wake">${st.wake ? 'Oui' : 'Non'}</button></div>
     <div class="line">Index <span class="grow"></span><input class="num" id="idx" type="number" step="0.1" inputmode="decimal" value="${st.index}"></div>
     <div class="line">GPS simulé (pour tester chez soi) <span class="grow"></span><button class="btn small ${st.sim ? 'primary' : ''}" data-act="sim">${st.sim ? 'Activé' : 'Désactivé'}</button></div>
@@ -813,7 +830,7 @@ function viewSettings() {
     <button class="btn wide" data-act="restore">📂 Restaurer une sauvegarde</button>
     <button class="btn wide" data-act="csv">📄 Exporter les coups en CSV</button>
     <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden>
-    <p class="muted small">4 majeurs v${APP_VERSION} · cartes © Esri, données parcours © contributeurs OpenStreetMap.</p>
+    <p class="muted small">4 majeurs v${APP_VERSION} · images © IGN et © Esri, données parcours © contributeurs OpenStreetMap.</p>
   </div>`;
   const rerender = () => viewSettings();
   $('#bag').onchange = async e => {
@@ -827,6 +844,7 @@ function viewSettings() {
     home: () => (location.hash = '#/home'),
     unit: v => { st.unit = v; saveSettings().then(rerender); },
     theme: v => { st.theme = v; saveSettings().then(rerender); },
+    imagery: v => { st.imagery = v; saveSettings().then(rerender); },
     wake: () => { st.wake = !st.wake; saveSettings().then(rerender); },
     sim: () => { st.sim = !st.sim; GPS.pos = null; saveSettings().then(rerender); },
     up: i => { i = +i; if (i > 0) { [S.clubs[i - 1], S.clubs[i]] = [S.clubs[i], S.clubs[i - 1]]; saveClubs().then(rerender); } },
@@ -893,7 +911,7 @@ async function exportCsv() {
 }
 
 /* ---------- Routeur ---------- */
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 async function loadCourses() { S.courses = {}; for (const c of await DB.all('courses')) S.courses[c.id] = c; }
 function cleanup() {
   closeSheet();
