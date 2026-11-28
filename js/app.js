@@ -291,7 +291,8 @@ async function viewCourses() {
   </div>`;
   const showResults = (items, title) => {
     $('#results').innerHTML = `<h3>${esc(title)}</h3>` + (items.length ? items.map((x, k) => `<button class="item" data-act="import" data-arg="${k}">
-      <b>${esc(x.name)}</b><small>${x.dist != null ? (x.dist / 1000).toFixed(1).replace('.', ',') + ' km · ' : ''}${esc(x.detail || '')}</small></button>`).join('')
+      <b>${esc(x.name)}</b><small>${x.dist != null ? (x.dist / 1000).toFixed(1).replace('.', ',') + ' km · ' : ''}${esc(x.detail || '')}</small>
+      ${x.pointOnly ? '<small class="warntxt">📍 Simple point sur la carte : départs et greens à placer à la main</small>' : ''}</button>`).join('')
       : '<p class="muted">Aucun golf trouvé.</p>');
     S.results = items;
   };
@@ -319,6 +320,12 @@ async function viewCourses() {
       try {
         const c = await OSM.loadCourse(x.type, x.id, x.name);
         if (S.courses[c.id] && !(await ask('Ce parcours existe déjà. Le remplacer par la version OpenStreetMap ?', 'Remplacer', true))) return;
+        if (!c.found) {
+          const n = await askHoles(`Aucun trou n’est cartographié pour « ${c.name} ». Tu placeras départs et greens sur la vue satellite. Combien de trous ?`);
+          if (!n) { $('#results').innerHTML = ''; return; }
+          c.holes = c.holes.slice(0, n);
+          while (c.holes.length < n) c.holes.push({ n: c.holes.length + 1, par: 4, parGuessed: true, hcp: null, tee: null, green: null });
+        }
         await saveCourse(c);
         toast(c.found ? `${c.found} trous trouvés dans OpenStreetMap` : 'Aucun trou détaillé : place départs et greens à la main', 4000);
         location.hash = '#/course/' + encodeURIComponent(c.id);
@@ -327,9 +334,7 @@ async function viewCourses() {
     },
     manual: async () => {
       const name = prompt('Nom du parcours ?'); if (!name) return;
-      const n = await new Promise(res => openSheet(`<p class="q">Combien de trous ?</p>
-        <div class="row2"><button class="btn primary" data-act="n" data-arg="9">9 trous</button><button class="btn primary" data-act="n" data-arg="18">18 trous</button></div>`,
-      { n: v => { closeSheet(); res(+v); }, __close: () => { closeSheet(); res(0); } }));
+      const n = await askHoles('Combien de trous ?');
       if (!n) return;
       let center = null; try { center = await GPS.once(8000); } catch (e) { /* ignore */ }
       const c = { id: 'm-' + uid(), name, center: center || [46.6, 2.4], bbox: null, outline: [], features: [], createdAt: Date.now(),
@@ -339,6 +344,13 @@ async function viewCourses() {
     },
   });
   $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') $('[data-act=search]').click(); });
+}
+
+function askHoles(question) {
+  return new Promise(res => openSheet(`<p class="q">${esc(question)}</p>
+    <div class="row2"><button class="btn primary" data-act="n" data-arg="9">9 trous</button><button class="btn primary" data-act="n" data-arg="18">18 trous</button></div>
+    <button class="btn wide" data-act="no">Annuler</button>`,
+  { n: v => { closeSheet(); res(+v); }, no: () => { closeSheet(); res(0); }, __close: () => { closeSheet(); res(0); } }));
 }
 
 function coursePicked(c) {
@@ -881,7 +893,7 @@ async function exportCsv() {
 }
 
 /* ---------- Routeur ---------- */
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 async function loadCourses() { S.courses = {}; for (const c of await DB.all('courses')) S.courses[c.id] = c; }
 function cleanup() {
   closeSheet();
