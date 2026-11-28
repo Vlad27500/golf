@@ -285,7 +285,7 @@ async function viewCourses() {
       : '<p class="muted">Aucun parcours enregistré pour l’instant.</p>'}
     <h3>Ajouter un parcours</h3>
     <button class="btn primary wide" data-act="near">📍 Parcours à proximité</button>
-    <div class="searchrow"><input id="q" type="search" placeholder="Nom ou ville (ex. Combles)" enterkeyhint="search"><button class="btn" data-act="search">🔎</button></div>
+    <div class="searchrow"><input id="q" type="search" placeholder="Ville, ou « golf de … »" enterkeyhint="search"><button class="btn" data-act="search">🔎</button></div>
     <button class="btn wide" data-act="manual">✏️ Créer un parcours à la main</button>
     <div id="results"></div>
   </div>`;
@@ -311,7 +311,7 @@ async function viewCourses() {
     search: async () => {
       const q = $('#q').value.trim(); if (!q) return;
       $('#results').innerHTML = '<p class="muted">Recherche…</p>';
-      try { showResults(await OSM.search(q), 'Résultats'); } catch (e) { $('#results').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+      try { const res = await OSM.search(q); showResults(res.items, res.title); } catch (e) { $('#results').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
     },
     import: async k => {
       const x = S.results[+k];
@@ -881,7 +881,7 @@ async function exportCsv() {
 }
 
 /* ---------- Routeur ---------- */
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 async function loadCourses() { S.courses = {}; for (const c of await DB.all('courses')) S.courses[c.id] = c; }
 function cleanup() {
   closeSheet();
