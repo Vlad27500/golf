@@ -1,6 +1,6 @@
 {
-  "name": "Golf Tracker",
-  "short_name": "Golf",
+  "name": "4 majeurs",
+  "short_name": "4 majeurs",
   "description": "Suivi de mes coups de golf sur le parcours",
   "lang": "fr",
   "start_url": "./#/home",
