@@ -1,4 +1,4 @@
-/* 4 majeurs – application principale */
+/* 4 Majeurs – application principale */
 'use strict';
 
 /* ---------- Utilitaires ---------- */
@@ -31,7 +31,12 @@ function unitLabel() { return S.settings.unit === 'yd' ? 'yards' : 'mètres'; }
 
 async function saveSettings() { await DB.put('kv', S.settings, 'settings'); applyTheme(); }
 async function saveClubs() { await DB.put('kv', S.clubs, 'clubs'); }
-function applyTheme() { document.body.classList.toggle('light', S.settings.theme === 'light'); }
+function applyTheme() {
+  const light = S.settings.theme === 'light';
+  document.body.classList.toggle('light', light);
+  const m = document.querySelector('meta[name=theme-color]');
+  if (m) m.content = light ? '#f7f1e3' : '#121c18';
+}
 
 /* ---------- Toast / feuilles / confirmations ---------- */
 function toast(msg, ms = 2500) {
@@ -268,7 +273,8 @@ async function viewHome() {
   const unsaved = rounds.filter(r => !lastB || (r.updatedAt || 0) > lastB).length;
   app().innerHTML = `
   <div class="page home">
-    <h1>⛳ 4 majeurs</h1>
+    <div class="brand"><img src="icons/icon-192.png" alt=""><h1>4 Majeurs</h1></div>
+    <p class="tagline">Carnet de parcours</p>
     ${open ? `<button class="big primary" data-act="resume">▶ Reprendre la partie<br><small>${esc(open.courseName)} · trou ${open.holes[open.seq[open.pos]].n}</small></button>` : ''}
     <button class="big ${open ? '' : 'primary'}" data-act="new">⛳ Nouvelle partie</button>
     <div class="grid2">
@@ -830,7 +836,7 @@ function viewSettings() {
     <button class="btn wide" data-act="restore">📂 Restaurer une sauvegarde</button>
     <button class="btn wide" data-act="csv">📄 Exporter les coups en CSV</button>
     <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden>
-    <p class="muted small">4 majeurs v${APP_VERSION} · images © IGN et © Esri, données parcours © contributeurs OpenStreetMap.</p>
+    <p class="muted small">4 Majeurs v${APP_VERSION} · images © IGN et © Esri, données parcours © contributeurs OpenStreetMap.</p>
   </div>`;
   const rerender = () => viewSettings();
   $('#bag').onchange = async e => {
@@ -881,7 +887,7 @@ async function backup() {
 async function restore(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch (e) { toast('Fichier illisible'); return; }
-  if (data.app !== 'golftrack') { toast('Ce fichier n’est pas une sauvegarde 4 majeurs'); return; }
+  if (data.app !== 'golftrack') { toast('Ce fichier n’est pas une sauvegarde 4 Majeurs'); return; }
   if (!(await ask(`Restaurer la sauvegarde du ${new Date(data.date).toLocaleString('fr-FR')} ? Les données actuelles du téléphone seront remplacées.`, 'Restaurer', true))) return;
   await DB.clear('courses'); await DB.clear('rounds');
   for (const c of data.courses || []) await DB.put('courses', c);
@@ -911,7 +917,7 @@ async function exportCsv() {
 }
 
 /* ---------- Routeur ---------- */
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 async function loadCourses() { S.courses = {}; for (const c of await DB.all('courses')) S.courses[c.id] = c; }
 function cleanup() {
   closeSheet();
