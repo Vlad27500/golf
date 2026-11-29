@@ -1,7 +1,7 @@
 /* Service worker : l'app et les cartes fonctionnent sans réseau sur le parcours. */
-const VERSION = 'golf-v1.4.0';
+const VERSION = 'golf-v1.5.0';
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'lib/leaflet.js', 'lib/leaflet.css',
-  'js/store.js', 'js/geo.js', 'js/osm.js', 'js/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/store.js', 'js/geo.js', 'js/osm.js', 'js/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' : on prend les fichiers frais sur le serveur, pas ceux du cache HTTP.
