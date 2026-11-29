@@ -911,7 +911,7 @@ async function exportCsv() {
 }
 
 /* ---------- Routeur ---------- */
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 async function loadCourses() { S.courses = {}; for (const c of await DB.all('courses')) S.courses[c.id] = c; }
 function cleanup() {
   closeSheet();
