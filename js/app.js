@@ -18,7 +18,7 @@ const COLORS = ['#e53935', '#fb8c00', '#fdd835', '#7cb342', '#43a047', '#00acc1'
 const DEFAULT_CLUBS = [['Driver', 180], ['Bois 3', 160], ['Hybride 3', 150], ['Fer 5', 140], ['Fer 6', 130], ['Fer 7', 120],
   ['Fer 8', 110], ['Fer 9', 100], ['PW', 90], ['48°', 80], ['52°', 70], ['58°', 55]]
   .map(([name, target], i) => ({ id: 'c' + i, name, target, color: COLORS[i % COLORS.length] }));
-const DEFAULT_SETTINGS = { unit: 'm', index: 35, sim: false, wake: true, theme: 'dark', imagery: 'auto', lastBackup: null };
+const DEFAULT_SETTINGS = { unit: 'm', index: 35, sim: false, wake: true, theme: 'dark', imagery: 'auto', comp: false, lastBackup: null };
 
 const S = { settings: null, clubs: null, courses: {}, map: null, cleanup: [], sheet: null };
 
@@ -249,6 +249,43 @@ function analyze(rounds) {
   return a;
 }
 
+/* ---------- Relief ---------- */
+// Distance « jouée » : 1 m de montée = 1 m de plus, 1 m de descente = 1 m de moins.
+function playsLike(course, hole, ll) {
+  if (S.settings.comp || !course || !hole.green || !ll) return null;
+  const up = Relief.rise(course, hole, ll);
+  return up == null ? null : { up, d: Math.max(0, Geo.dist(ll, hole.green.c) + up) };
+}
+async function greenSheet3d(course, hole, ballLL) {
+  if (S.settings.comp) { toast('Pentes masquées en mode compétition'); return; }
+  if (!hole.green) { toast('Place d’abord le green de ce trou'); return; }
+  if (!Relief.metro(course)) { toast('Relief disponible en France métropolitaine seulement'); return; }
+  await Relief.load(course);
+  const at = location.hash;
+  if (!Relief.greenGrid(course, hole)) {
+    toast('Chargement du relief IGN…', 30000);
+    await Relief.ensure(course);
+    $('#toast').classList.remove('on');
+    if (location.hash !== at) return;
+  }
+  const G = Relief.green(course, hole);
+  if (!G) { toast('Relief indisponible. Réessaie avec du réseau.'); return; }
+  const c = hole.green.c, ln = hole.line;
+  const from = ln && ln.length > 1 ? ln[ln.length - 2] : hole.tee;
+  const p = from ? G.xy(from) : [0, -1], approach = [-p[0], -p[1]];
+  const ball = ballLL && Geo.dist(ballLL, c) < 60 && Relief.at(G.g, ballLL) != null ? G.xy(ballLL) : null;
+  openSheet(`
+    <h3>Green du trou ${hole.n}</h3>
+    <canvas id="g3d" class="g3d"></canvas>
+    <div class="g3dlegend">${Green3D.legend()}</div>
+    <p class="q">${Green3D.describe(G, approach)}</p>
+    <p class="hint">Dénivelé total : ${Math.round((G.hi - G.lo) * 100)} cm. Les flèches montrent la descente. Relief accentué ${Green3D.EXAG} fois. ${G.guessed ? 'Contour du green inconnu : zone de 12 m autour du centre. ' : ''}${ball ? 'Point blanc et bleu : toi. ' : ''}© IGN ${esc(G.src)}</p>
+    <div class="row2"><button class="btn" data-act="top">Vue du dessus</button><button class="btn" data-act="tilt">Vue 3D</button><button class="btn primary" data-act="close">Fermer</button></div>`, {
+    top: () => v.top(), tilt: () => v.tilt(),
+  });
+  const v = Green3D.mount($('#g3d'), G, { approach, ball });
+}
+
 /* ---------- Partie en cours ---------- */
 async function saveRound(r) { r.updatedAt = Date.now(); await DB.put('rounds', r); }
 async function saveCourse(c) { S.courses[c.id] = c; await DB.put('courses', c); }
@@ -383,7 +420,7 @@ function coursePicked(c) {
     del: async () => {
       closeSheet();
       if (await ask(`Supprimer « ${c.name} » ? Les parties déjà jouées sont conservées.`, 'Supprimer', true)) {
-        delete S.courses[c.id]; await DB.del('courses', c.id); viewCourses();
+        delete S.courses[c.id]; await DB.del('courses', c.id); await Relief.remove(c.id); viewCourses();
       }
     },
   });
@@ -450,6 +487,7 @@ async function viewCourse(id) {
         <span class="grow"></span>Par <span class="seg mini">${[3, 4, 5].map(p => `<button class="${h.par === p ? 'on' : ''}" data-act="par" data-arg="${p}">${p}</button>`).join('')}</span></div>
       <div class="line">Placer : <button class="btn small ${mode === 'tee' ? 'primary' : ''}" data-act="mode" data-arg="tee">Départ</button>
         <button class="btn small ${mode === 'green' ? 'primary' : ''}" data-act="mode" data-arg="green">Centre du green</button>
+        ${h.green && !S.settings.comp && Relief.metro(c) ? '<button class="btn small" data-act="g3d">Green 3D</button>' : ''}
         <span class="grow"></span>Hcp <input class="num" id="hcp" type="number" inputmode="numeric" min="1" max="18" value="${h.hcp || ''}"></div>
       ${mode ? `<p class="hint">Touche la carte pour placer ${mode === 'tee' ? 'le départ' : 'le centre du green'} du trou ${h.n}.</p>` : ''}`;
     $('#hcp').onchange = e => { h.hcp = parseInt(e.target.value, 10) || null; saveCourse(c); };
@@ -474,8 +512,11 @@ async function viewCourse(id) {
     offline: async () => {
       const b = $('#offl'); b.disabled = true;
       const n = await prefetchTiles(c, (d, t) => (b.textContent = `📥 ${Math.round((100 * d) / t)} %`));
-      b.textContent = n ? '✅ Carte hors-ligne prête' : 'Impossible'; b.disabled = false;
+      b.textContent = '⛰ Relief…';
+      const rel = await Relief.ensure(c, (d, t) => (b.textContent = `⛰ Relief ${Math.round((100 * d) / t)} %`));
+      b.textContent = !n ? 'Impossible' : rel.ok < rel.total ? '⚠️ Relief incomplet, réessaie' : '✅ Prêt hors-ligne'; b.disabled = false;
     },
+    g3d: () => greenSheet3d(c, c.holes[hi]),
     play: () => startRoundSheet(c),
   });
 }
@@ -498,8 +539,8 @@ async function viewPlay(id) {
       <button class="icon" data-act="next">▶</button>
       <button class="icon" data-act="menu">☰</button>
     </header>
-    <div class="dists"><div><small>Avant</small><b id="dF">–</b></div><div class="c"><small>Centre</small><b id="dC">–</b></div><div><small>Arrière</small><b id="dB">–</b></div></div>
-    <div class="mapwrap"><div id="map" class="map"></div><div class="gpsline" id="gpsl">GPS…</div><div class="hint over" id="phint"></div></div>
+    <div class="dists"><div><small>Avant</small><b id="dF">–</b></div><div class="c"><small>Centre</small><b id="dC">–</b><span id="dP" class="plays"></span></div><div><small>Arrière</small><b id="dB">–</b></div></div>
+    <div class="mapwrap"><div id="map" class="map"></div><div class="gpsline" id="gpsl">GPS…</div><div class="hint over" id="phint"></div><button class="btn small g3dbtn" id="b3d" data-act="g3d">Green 3D</button></div>
     <div class="chips shots" id="shots"></div>
     <div class="actions">
       <button class="big primary" data-act="shot">📍 Coup ici</button>
@@ -528,6 +569,8 @@ async function viewPlay(id) {
       $('#dF').textContent = fb ? fmt(fb[0], false) : '–';
       $('#dB').textContent = fb ? fmt(fb[1], false) : '–';
     }
+    const pl = playsLike(course, c, ll);
+    $('#dP').textContent = pl && Math.abs(pl.up) >= 1 ? `joue ${fmt(pl.d, false)} ${pl.up > 0 ? '↗' : '↘'}` : '';
     const last = H().shots[H().shots.length - 1];
     let txt = S.settings.sim ? '🧪 GPS simulé (touche la carte)' : GPS.err ? '⚠️ ' + GPS.err : GPS.pos ? `GPS ±${Math.round(GPS.pos.acc)} m` : 'Recherche GPS…';
     if (last && ll && !H().greenPos) txt += ` · dernier coup → toi : ${fmt(Geo.dist(last.pos, ll))}`;
@@ -542,6 +585,7 @@ async function viewPlay(id) {
     $('#hS').textContent = `${c.hcp ? 'Hcp ' + c.hcp + ' · ' : ''}coups ${h.shots.length + d.pen}${h.putts != null ? ' + ' + h.putts + ' putt(s)' : ''} · total ${t.played ? (vs > 0 ? '+' : '') + vs : '–'}`;
     $('#phint').textContent = placeMode ? `Touche la carte pour placer ${placeMode === 'tee' ? 'le départ' : 'le centre du green'}` : '';
     $('#phint').style.display = placeMode ? '' : 'none';
+    $('#b3d').style.display = c.green && course && !S.settings.comp && Relief.metro(course) ? '' : 'none';
     dyn.clearLayers();
     if (c.tee) L.marker(c.tee, { icon: pin('T', 'tee'), interactive: false }).addTo(dyn);
     if (c.green) L.marker(c.green.c, { icon: pin('⚑', 'flag'), interactive: false }).addTo(dyn);
@@ -579,10 +623,11 @@ async function viewPlay(id) {
     const h = H(), c = C();
     const s = h.shots[k];
     const remaining = c.green ? Geo.dist(s.pos, c.green.c) : null;
+    const pl = playsLike(course, c, s.pos), aim = pl ? pl.d : remaining;
     const clubs = [...S.clubs];
-    if (remaining != null) clubs.sort((a, b) => Math.abs(expected(a) - remaining) - Math.abs(expected(b) - remaining));
+    if (aim != null) clubs.sort((a, b) => Math.abs(expected(a) - aim) - Math.abs(expected(b) - aim));
     const draw = () => openSheet(`
-      <div class="line"><b>Coup ${k + 1}</b><span class="grow"></span>${remaining != null ? 'reste ' + fmt(remaining) : ''}</div>
+      <div class="line"><b>Coup ${k + 1}</b><span class="grow"></span>${remaining != null ? 'reste ' + fmt(remaining) + (pl && Math.abs(pl.up) >= 1 ? ` (joue ${fmt(pl.d)})` : '') : ''}</div>
       <div class="seg">${LIES.map(([v, l]) => `<button class="${s.lie === v ? 'on' : ''}" data-act="lie" data-arg="${v}">${l}</button>`).join('')}</div>
       <div class="seg">${KINDS.map(([v, l]) => `<button class="${(s.kind || 'plein') === v ? 'on' : ''}" data-act="kind" data-arg="${v}">${l}</button>`).join('')}
         <button class="${s.miss ? 'on bad' : ''}" data-act="miss">Raté</button></div>
@@ -663,6 +708,7 @@ async function viewPlay(id) {
     },
     edit: k => shotSheet(+k),
     green: () => greenSheet(),
+    g3d: () => greenSheet3d(course, C(), H().greenPos || GPS.fresh()),
     menu: () => openSheet(`
       <button class="btn wide" data-act="card">📋 Carte de score</button>
       <button class="btn wide" data-act="place" data-arg="green">⚑ Placer / corriger le green de ce trou</button>
@@ -701,6 +747,11 @@ async function viewPlay(id) {
   S.cleanup.push(() => { document.removeEventListener('visibilitychange', onVis); if (lock) lock.release().catch(() => {}); });
 
   render(true);
+  // Relief : ce qui est enregistré d'abord, puis ce qui manque s'il y a du réseau.
+  if (course) {
+    const here = location.hash, upd = () => { if (location.hash === here && $('#dP')) updateDist(); };
+    Relief.load(course).then(upd).then(() => navigator.onLine && Relief.ensure(course)).then(upd).catch(() => {});
+  }
 }
 
 /* ----- Carte de score ----- */
@@ -817,6 +868,8 @@ function viewSettings() {
     <div class="seg">${[['auto', 'Auto'], ['ign', 'IGN'], ['esri', 'Esri']].map(([v, l]) => `<button class="${(st.imagery || 'auto') === v ? 'on' : ''}" data-act="imagery" data-arg="${v}">${l}</button>`).join('')}</div>
     <p class="muted small">Auto : photos IGN (récentes, France uniquement) pour les golfs en France, Esri ailleurs. Après un changement, refais « 📥 Hors-ligne » sur tes parcours.</p>
     <div class="line">Garder l’écran allumé en partie <span class="grow"></span><button class="btn small ${st.wake ? 'primary' : ''}" data-act="wake">${st.wake ? 'Oui' : 'Non'}</button></div>
+    <div class="line">Mode compétition <span class="grow"></span><button class="btn small ${st.comp ? 'primary' : ''}" data-act="comp">${st.comp ? 'Activé' : 'Désactivé'}</button></div>
+    <p class="muted small">Masque les pentes des greens et la distance « jouée », en général interdites en compétition.</p>
     <div class="line">Index <span class="grow"></span><input class="num" id="idx" type="number" step="0.1" inputmode="decimal" value="${st.index}"></div>
     <div class="line">GPS simulé (pour tester chez soi) <span class="grow"></span><button class="btn small ${st.sim ? 'primary' : ''}" data-act="sim">${st.sim ? 'Activé' : 'Désactivé'}</button></div>
 
@@ -836,7 +889,7 @@ function viewSettings() {
     <button class="btn wide" data-act="restore">📂 Restaurer une sauvegarde</button>
     <button class="btn wide" data-act="csv">📄 Exporter les coups en CSV</button>
     <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden>
-    <p class="muted small">4 Majeurs v${APP_VERSION} · images © IGN et © Esri, données parcours © contributeurs OpenStreetMap.</p>
+    <p class="muted small">4 Majeurs v${APP_VERSION} · images et relief © IGN, images © Esri, données parcours © contributeurs OpenStreetMap.</p>
   </div>`;
   const rerender = () => viewSettings();
   $('#bag').onchange = async e => {
@@ -852,6 +905,7 @@ function viewSettings() {
     theme: v => { st.theme = v; saveSettings().then(rerender); },
     imagery: v => { st.imagery = v; saveSettings().then(rerender); },
     wake: () => { st.wake = !st.wake; saveSettings().then(rerender); },
+    comp: () => { st.comp = !st.comp; saveSettings().then(rerender); },
     sim: () => { st.sim = !st.sim; GPS.pos = null; saveSettings().then(rerender); },
     up: i => { i = +i; if (i > 0) { [S.clubs[i - 1], S.clubs[i]] = [S.clubs[i], S.clubs[i - 1]]; saveClubs().then(rerender); } },
     down: i => { i = +i; if (i < S.clubs.length - 1) { [S.clubs[i + 1], S.clubs[i]] = [S.clubs[i], S.clubs[i + 1]]; saveClubs().then(rerender); } },
@@ -917,7 +971,7 @@ async function exportCsv() {
 }
 
 /* ---------- Routeur ---------- */
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 async function loadCourses() { S.courses = {}; for (const c of await DB.all('courses')) S.courses[c.id] = c; }
 function cleanup() {
   closeSheet();

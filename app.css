@@ -141,3 +141,11 @@ table.card tr.sum td { font-weight: 800; background: var(--panel); }
 .leaflet-container { font: inherit; }
 .leaflet-tooltip { font-size: 14px; font-weight: 600; }
 .warntxt { display: block; color: var(--warn); margin-top: 2px; }
+
+/* Green en 3D et distance jouée */
+.plays { display: block; font-size: 15px; font-weight: 600; min-height: 20px; color: var(--text); }
+.g3dbtn { position: absolute; right: 8px; bottom: 26px; z-index: 500; min-height: 48px; font-weight: 700; }
+.g3d { display: block; width: 100%; height: 38dvh; min-height: 240px; background: #1b2a24; border-radius: 14px; touch-action: none; cursor: grab; }
+.g3dlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; font-size: 14px; }
+.g3dlegend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.g3dlegend small { color: var(--muted); }

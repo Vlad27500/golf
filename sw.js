@@ -1,7 +1,7 @@
 /* Service worker : l'app et les cartes fonctionnent sans réseau sur le parcours. */
-const VERSION = 'golf-v1.6.0';
+const VERSION = 'golf-v1.7.0';
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'lib/leaflet.js', 'lib/leaflet.css',
-  'js/store.js', 'js/geo.js', 'js/osm.js', 'js/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
+  'js/store.js', 'js/geo.js', 'js/osm.js', 'js/relief.js', 'js/green3d.js', 'js/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' : on prend les fichiers frais sur le serveur, pas ceux du cache HTTP.
@@ -17,7 +17,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   // Tuiles satellite : cache d'abord, réseau sinon (et on garde la tuile).
-  if (url.hostname.endsWith('arcgisonline.com') || url.hostname === 'data.geopf.fr') {
+  if (url.hostname.endsWith('arcgisonline.com') || (url.hostname === 'data.geopf.fr' && url.pathname.startsWith('/wmts'))) {
     e.respondWith(caches.open('tiles').then(async c => {
       const hit = await c.match(req.url);
       if (hit) return hit;

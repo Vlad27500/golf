@@ -11,7 +11,7 @@ git diff --cached --stat
 git commit -q -F - <<EOF
 $MSG
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 EOF
 git push -q origin main
 echo "Publié : $(git log -1 --format='%h %s')"
